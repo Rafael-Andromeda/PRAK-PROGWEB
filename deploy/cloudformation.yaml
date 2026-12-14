@@ -19,6 +19,12 @@ Parameters:
   Ami:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  ExistingInstanceProfile:
+    Type: String
+    Default: ''
+    Description: Optional existing EC2 instance profile name for Session Manager
+Conditions:
+  UseExistingInstanceProfile: !Not [!Equals [!Ref ExistingInstanceProfile, '']]
 Resources:
   Vpc:
     Type: AWS::EC2::VPC
@@ -62,32 +68,17 @@ Resources:
       SecurityGroupIngress:
         - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
         - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
-  Role:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal: { Service: ec2.amazonaws.com }
-            Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
-  Profile:
-    Type: AWS::IAM::InstanceProfile
-    Properties:
-      Roles: [!Ref Role]
   PublicIp:
     Type: AWS::EC2::EIP
     Properties:
       Domain: vpc
-  Instance:
+  AppInstance:
     Type: AWS::EC2::Instance
     DependsOn: [InternetRoute, SubnetRoutes]
     Properties:
       ImageId: !Ref Ami
       InstanceType: t3.medium
-      IamInstanceProfile: !Ref Profile
+      IamInstanceProfile: !If [UseExistingInstanceProfile, !Ref ExistingInstanceProfile, !Ref 'AWS::NoValue']
       CreditSpecification:
         CPUCredits: standard
       MetadataOptions:
@@ -123,6 +114,8 @@ Resources:
           Type=oneshot
           RemainAfterExit=yes
           TimeoutStartSec=infinity
+          StandardOutput=journal+console
+          StandardError=journal+console
           Restart=on-failure
           RestartSec=60
           ExecStartPre=/usr/bin/curl -fsSL --retry 5 https://raw.githubusercontent.com/Rafael-Andromeda/PRAK-PROGWEB/${SourceCommit}/deploy/bootstrap.sh -o /opt/kindnesia/bootstrap.sh
@@ -138,13 +131,12 @@ Resources:
     DependsOn: GatewayAttachment
     Properties:
       AllocationId: !GetAtt PublicIp.AllocationId
-      InstanceId: !Ref Instance
+      InstanceId: !Ref AppInstance
 Outputs:
   ElasticIp:
     Description: Point the campus DNS A record to this IPv4 address
     Value: !Ref PublicIp
   InstanceId:
-    Value: !Ref Instance
+    Value: !Ref AppInstance
   ApplicationUrl:
     Value: !Sub https://${Domain}/
-

@@ -10,6 +10,9 @@ source_url="https://raw.githubusercontent.com/Rafael-Andromeda/PRAK-PROGWEB/$com
 image=rafaelandromeda/kindnesia:1.0.0
 cd /opt/kindnesia
 scratch=$(mktemp -d)
+lab_group=$(id -gn ec2-user)
+chgrp "$lab_group" "$scratch"
+chmod 0710 "$scratch"
 trap 'rm -rf "$scratch"' EXIT
 
 download() {
@@ -65,18 +68,26 @@ SQL
 echo 'Menyiapkan MySQL dan Kindnesia.'
 kube create namespace kindnesia --dry-run=client -o yaml | kube apply -f -
 if [[ -z $(kube -n kindnesia get secret database --ignore-not-found -o name) ]]; then
-  umask 077
-  printf '%s' "$(openssl rand -hex 24)" >"$scratch/password"
-  printf '%s' "$(openssl rand -hex 32)" >"$scratch/root-password"
+  (
+    umask 077
+    printf '%s' "$(openssl rand -hex 24)" >"$scratch/password"
+    printf '%s' "$(openssl rand -hex 32)" >"$scratch/root-password"
+  )
+  chgrp "$lab_group" "$scratch/password" "$scratch/root-password"
+  chmod 0640 "$scratch/password" "$scratch/root-password"
   kube -n kindnesia create secret generic database \
     --from-file=password="$scratch/password" --from-file=root-password="$scratch/root-password"
   rm -f "$scratch/password" "$scratch/root-password"
 fi
+chmod 0644 "$scratch/01-kindnesia.sql" "$scratch/02-public-demo.sql" config.php
 kube -n kindnesia create configmap mysql-seed --dry-run=client -o yaml \
   --from-file="$scratch/01-kindnesia.sql" --from-file="$scratch/02-public-demo.sql" | kube apply -f -
 kube -n kindnesia create configmap kindnesia-config --dry-run=client -o yaml \
   --from-file=config.php | kube apply -f -
 kube apply -f app.yaml
+config_hash=$(sha256sum config.php | cut -d ' ' -f 1)
+kube -n kindnesia patch deployment kindnesia --type merge \
+  -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kindnesia/config-sha256\":\"$config_hash\"}}}}}"
 kube -n kindnesia rollout status deployment/mysql --timeout=8m
 kube -n kindnesia rollout status deployment/kindnesia --timeout=5m
 kube -n kindnesia exec deployment/kindnesia -- php -r \
@@ -121,4 +132,3 @@ fi
 curl --fail --silent --show-error --retry 10 --retry-all-errors --max-time 15 \
   "${tls_flags[@]}" --resolve "$domain:443:127.0.0.1" "https://$domain/index.php" -o /dev/null
 echo "Kindnesia tersedia di https://$domain/"
-
