@@ -72,7 +72,7 @@ Resources:
     Type: AWS::EC2::EIP
     Properties:
       Domain: vpc
-  Instance:
+  AppInstance:
     Type: AWS::EC2::Instance
     DependsOn: [InternetRoute, SubnetRoutes]
     Properties:
@@ -131,12 +131,12 @@ Resources:
     DependsOn: GatewayAttachment
     Properties:
       AllocationId: !GetAtt PublicIp.AllocationId
-      InstanceId: !Ref Instance
+      InstanceId: !Ref AppInstance
 Outputs:
   ElasticIp:
     Description: Point the campus DNS A record to this IPv4 address
     Value: !Ref PublicIp
   InstanceId:
-    Value: !Ref Instance
+    Value: !Ref AppInstance
   ApplicationUrl:
     Value: !Sub https://${Domain}/

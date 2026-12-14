@@ -36,7 +36,7 @@ sudo -iu ec2-user minikube -p kindnesia kubectl -- -n kindnesia get pods,pvc,ing
 
 Untuk bukti tugas, ambil output CloudFormation, status Pod dan `Certificate` dengan `Ready=True`, serta tangkapan layar aplikasi di HTTPS. Untuk menguji sertifikat production dari PowerShell, jalankan `curl.exe -fsS https://andromeda.fti.ukdw.ac.id/index.php -o NUL`.
 
-Bootstrap dijalankan saat instance dibuat atau dinyalakan. Untuk mencoba konfigurasi bootstrap yang berbeda gunakan stack baru. Setiap stack baru mendapat Elastic IP sendiri dan DNS harus mengikuti IP tersebut.
+Bootstrap dijalankan saat instance dibuat atau dinyalakan. Untuk memperbaiki stack lab lama dengan logical ID EC2 `Instance`, lakukan **Update stack** dengan template baru dan isikan commit baru sebagai `SourceCommit`. Tinjau change set. Resource EC2 `AppInstance` akan dibuat dan menggantikan `Instance`, sementara alokasi `PublicIp` dipertahankan. Disk dan data di instance lama akan dihapus. Lakukan pembaruan ini hanya jika deployment lama belum menyimpan data yang diperlukan. Untuk mencoba konfigurasi bootstrap yang berbeda gunakan stack baru. Setiap stack baru mendapat Elastic IP sendiri dan DNS harus mengikuti IP tersebut.
 
 ## Menghapus demo
 
