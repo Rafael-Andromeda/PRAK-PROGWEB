@@ -1,0 +1,150 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Kindnesia on a single Amazon Linux 2023 EC2 instance running Minikube
+Parameters:
+  SourceCommit:
+    Type: String
+    AllowedPattern: '[a-f0-9]{40}'
+    Description: GitHub commit SHA containing deploy/bootstrap.sh
+  Domain:
+    Type: String
+    Default: andromeda.fti.ukdw.ac.id
+    AllowedPattern: '[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}'
+  AcmeEmail:
+    Type: String
+    AllowedPattern: '[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+  AcmeEnvironment:
+    Type: String
+    Default: production
+    AllowedValues: [staging, production]
+  Ami:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.41.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref Gateway
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.41.1.0/24
+  Routes:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+  InternetRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref Routes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Gateway
+  SubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Subnet
+      RouteTableId: !Ref Routes
+  WebFirewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Vpc
+      GroupDescription: Public HTTP and HTTPS for Kindnesia
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref Role]
+  PublicIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+  Instance:
+    Type: AWS::EC2::Instance
+    DependsOn: [InternetRoute, SubnetRoutes]
+    Properties:
+      ImageId: !Ref Ami
+      InstanceType: t3.medium
+      IamInstanceProfile: !Ref Profile
+      CreditSpecification:
+        CPUCredits: standard
+      MetadataOptions:
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      NetworkInterfaces:
+        - DeviceIndex: '0'
+          AssociatePublicIpAddress: true
+          SubnetId: !Ref Subnet
+          GroupSet: [!Ref WebFirewall]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 30
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: !Ref AWS::StackName
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -eu
+          install -d /opt/kindnesia
+          cat >/etc/systemd/system/kindnesia.service <<'UNIT'
+          [Unit]
+          Description=Provision Kindnesia and wait for HTTPS
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          TimeoutStartSec=infinity
+          Restart=on-failure
+          RestartSec=60
+          ExecStartPre=/usr/bin/curl -fsSL --retry 5 https://raw.githubusercontent.com/Rafael-Andromeda/PRAK-PROGWEB/${SourceCommit}/deploy/bootstrap.sh -o /opt/kindnesia/bootstrap.sh
+          ExecStart=/bin/bash /opt/kindnesia/bootstrap.sh ${SourceCommit} ${Domain} ${AcmeEmail} ${AcmeEnvironment} ${PublicIp}
+
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          systemctl daemon-reload
+          systemctl enable --now --no-block kindnesia.service
+  AddressAssociation:
+    Type: AWS::EC2::EIPAssociation
+    DependsOn: GatewayAttachment
+    Properties:
+      AllocationId: !GetAtt PublicIp.AllocationId
+      InstanceId: !Ref Instance
+Outputs:
+  ElasticIp:
+    Description: Point the campus DNS A record to this IPv4 address
+    Value: !Ref PublicIp
+  InstanceId:
+    Value: !Ref Instance
+  ApplicationUrl:
+    Value: !Sub https://${Domain}/
+
