@@ -1,17 +1,12 @@
 <?php
-define('DB_HOST', 'localhost');
-define('DB_USER', 'root');
-define('DB_PASS', '');           
-define('DB_NAME', 'kindnesia');
-
 function getDB() {
-    $conn = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
-    if ($conn->connect_error) {
-        die(json_encode([
-            'success' => false,
-            'message' => 'Koneksi database gagal: ' . $conn->connect_error
-        ]));
-    }
+    $conn = new mysqli(
+        getenv('DB_HOST'),
+        getenv('DB_USER'),
+        getenv('DB_PASS'),
+        getenv('DB_NAME'),
+        3306
+    );
     $conn->set_charset('utf8mb4');
     return $conn;
 }

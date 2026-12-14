@@ -85,6 +85,9 @@ kube -n kindnesia create configmap mysql-seed --dry-run=client -o yaml \
 kube -n kindnesia create configmap kindnesia-config --dry-run=client -o yaml \
   --from-file=config.php | kube apply -f -
 kube apply -f app.yaml
+config_hash=$(sha256sum config.php | cut -d ' ' -f 1)
+kube -n kindnesia patch deployment kindnesia --type merge \
+  -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kindnesia/config-sha256\":\"$config_hash\"}}}}}"
 kube -n kindnesia rollout status deployment/mysql --timeout=8m
 kube -n kindnesia rollout status deployment/kindnesia --timeout=5m
 kube -n kindnesia exec deployment/kindnesia -- php -r \
