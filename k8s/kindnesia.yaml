@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
         - name: web
-          image: rafaelandromeda/kindnesia:latest
+          image: rafaelandromeda/kindnesia:1.0.0
           imagePullPolicy: Always
           ports:
             - name: http
