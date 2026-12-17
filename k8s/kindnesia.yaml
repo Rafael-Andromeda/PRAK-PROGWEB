@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kindnesia
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kindnesia
+  template:
+    metadata:
+      labels:
+        app: kindnesia
+    spec:
+      containers:
+        - name: web
+          image: rafaelandromeda/kindnesia:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kindnesia
+spec:
+  type: NodePort
+  selector:
+    app: kindnesia
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080
